@@ -816,11 +816,15 @@ function contextMenuFor(win, id) {
 function registerIpc() {
   const h = (ch, fn) => ipcMain.handle(ch, (e, ...a) => fn(e, ...a));
 
+  // Switch on when this route serves the browser extension directory.
+  const extensionDirectory = { url: 'https://vdm.vuivui.org/extension', published: false };
   const extensionStores = new Map([
     ['microsoft-edge', 'https://microsoftedge.microsoft.com/addons/detail/bpbnhlilbknddmdnagoneogpimlonpep'],
   ]);
   h('extension:openStore', (_e, browser) => {
-    const url = extensionStores.get(browser);
+    const url = browser === 'directory'
+      ? (extensionDirectory.published ? extensionDirectory.url : undefined)
+      : extensionStores.get(browser);
     if (url) return shell.openExternal(url);
   });
 
@@ -831,6 +835,7 @@ function registerIpc() {
     downloads: app.getPath('downloads'),
     extensionDir: extensionDir(),
     extensionStoreIds: [...extensionStores.keys()],
+    extensionDirectoryPublished: extensionDirectory.published,
   }));
   h('settings:get', () => settings.forRenderer());
   h('settings:set', (_e, patch) => {

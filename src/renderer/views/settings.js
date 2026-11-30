@@ -341,6 +341,14 @@ window.SettingsView = (function () {
         'Browser integration',
         'browser',
         row('Catch downloads from the browser', 'Send downloads from supported browsers to VDM.', toggle((x) => x.browserIntegration, (v) => save({ browserIntegration: v }))),
+        el('button', {
+          class: 'btn btn-outline blue text-only',
+          type: 'button',
+          text: 'Choose a browser extension',
+          title: info.extensionDirectoryPublished ? null : 'The extension page is coming soon.',
+          disabled: !info.extensionDirectoryPublished,
+          onclick: () => api.invoke('extension:openStore', 'directory'),
+        }),
         extensionStores(info.extensionStoreIds || []),
         tokenRow(),
         el(
