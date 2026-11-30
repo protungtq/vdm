@@ -816,12 +816,21 @@ function contextMenuFor(win, id) {
 function registerIpc() {
   const h = (ch, fn) => ipcMain.handle(ch, (e, ...a) => fn(e, ...a));
 
+  const extensionStores = new Map([
+    ['microsoft-edge', 'https://microsoftedge.microsoft.com/addons/detail/bpbnhlilbknddmdnagoneogpimlonpep'],
+  ]);
+  h('extension:openStore', (_e, browser) => {
+    const url = extensionStores.get(browser);
+    if (url) return shell.openExternal(url);
+  });
+
   h('app:info', () => ({
     version: app.getVersion(),
     platform: process.platform,
     theme: theme(),
     downloads: app.getPath('downloads'),
     extensionDir: extensionDir(),
+    extensionStoreIds: [...extensionStores.keys()],
   }));
   h('settings:get', () => settings.forRenderer());
   h('settings:set', (_e, patch) => {
