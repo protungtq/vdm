@@ -1,3 +1,5 @@
+const vdmBrowser = typeof browser === 'undefined' ? chrome : browser;
+
 // VDM (VN Download Manager) — browser integration (Chrome / Edge / Brave, Manifest V3)
 const APP = 'http://127.0.0.1:17842';
 const DEFAULTS = { enabled: true, minSizeKB: 512 };
@@ -13,14 +15,14 @@ const isFresh = (item) => {
 /** Each browser download is handed over at most once, even if the browser reports it again. */
 async function firstTime(id) {
   const key = 'handled';
-  const { [key]: list = [] } = await chrome.storage.local.get(key);
+  const { [key]: list = [] } = await vdmBrowser.storage.local.get(key);
   if (list.includes(id)) return false;
-  await chrome.storage.local.set({ [key]: [...list.slice(-199), id] });
+  await vdmBrowser.storage.local.set({ [key]: [...list.slice(-199), id] });
   return true;
 }
 
 async function getConfig() {
-  return { ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) };
+  return { ...DEFAULTS, ...(await vdmBrowser.storage.local.get(DEFAULTS)) };
 }
 
 async function ping(timeout = 400) {
@@ -38,7 +40,7 @@ async function ping(timeout = 400) {
 
 async function cookiesFor(url) {
   try {
-    const list = await chrome.cookies.getAll({ url });
+    const list = await vdmBrowser.cookies.getAll({ url });
     return list.map((c) => `${c.name}=${c.value}`).join('; ');
   } catch {
     return '';
@@ -47,7 +49,7 @@ async function cookiesFor(url) {
 
 async function getBridgeToken() {
   if (bridgeToken === null) {
-    const { bridgeToken: saved = '' } = await chrome.storage.local.get('bridgeToken');
+    const { bridgeToken: saved = '' } = await vdmBrowser.storage.local.get('bridgeToken');
     bridgeToken = saved || '';
   }
   return bridgeToken;
@@ -58,7 +60,7 @@ async function getBridgeToken() {
 // the extension's Origin header, but only the paired extension knows this.
 let bridgeToken = null;
 let tokenHelpShown = false;
-chrome.storage.onChanged.addListener((changes, area) => {
+vdmBrowser.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.bridgeToken) bridgeToken = changes.bridgeToken.newValue || '';
 });
 
@@ -70,13 +72,13 @@ async function send(payload) {
     const r = await fetch(`${APP}/download`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ userAgent: navigator.userAgent, ...payload }),
+      body: JSON.stringify(vdmBrowser === chrome ? { userAgent: navigator.userAgent, ...payload } : payload),
     });
     if (r.status === 403 && !tokenHelpShown) {
       // The app refused us: no pairing token yet (or the wrong one). Open the
       // options page once so the user can paste the code from the app.
       tokenHelpShown = true;
-      chrome.runtime.openOptionsPage();
+      vdmBrowser.runtime.openOptionsPage();
     }
     return r.ok;
   } catch {
@@ -87,9 +89,9 @@ async function send(payload) {
 const baseName = (p) => (p || '').split(/[\\/]/).pop();
 
 // ---------------------------------------------------------------- capture browser downloads
-chrome.downloads.onCreated.addListener(async (item) => {
+vdmBrowser.downloads.onCreated.addListener(async (item) => {
   if (handedOff.has(item.url)) return handedOff.delete(item.url); // our own fallback
-  if (item.byExtensionId && item.byExtensionId === chrome.runtime.id) return;
+  if (item.byExtensionId && item.byExtensionId === vdmBrowser.runtime.id) return;
   if (!isFresh(item)) return; // an old download from the browser's history
   const cfg = await getConfig();
   if (!cfg.enabled) return;
@@ -104,8 +106,8 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (!(await firstTime(item.id))) return;
 
   try {
-    await chrome.downloads.cancel(item.id);
-    await chrome.downloads.erase({ id: item.id });
+    await vdmBrowser.downloads.cancel(item.id);
+    await vdmBrowser.downloads.erase({ id: item.id });
   } catch {
     /* already finished — still hand it over */
   }
@@ -119,32 +121,32 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (!ok) {
     // Couldn't hand it over after all — restart it in the browser.
     handedOff.add(item.url);
-    chrome.downloads.download({ url: item.url });
+    vdmBrowser.downloads.download({ url: item.url });
   }
 });
 
 // ---------------------------------------------------------------- context menu
-chrome.runtime.onInstalled.addListener(() => {
+vdmBrowser.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'dm-link', title: 'Download with VDM', contexts: ['link'] });
-    chrome.contextMenus.create({ id: 'dm-media', title: 'Download this media with VDM', contexts: ['video', 'audio', 'image'] });
-    chrome.contextMenus.create({ id: 'dm-all', title: 'Download all links with VDM', contexts: ['page'] });
+    vdmBrowser.contextMenus.create({ id: 'dm-link', title: 'Download with VDM', contexts: ['link'] });
+    vdmBrowser.contextMenus.create({ id: 'dm-media', title: 'Download this media with VDM', contexts: ['video', 'audio', 'image'] });
+    vdmBrowser.contextMenus.create({ id: 'dm-all', title: 'Download all links with VDM', contexts: ['page'] });
   });
 });
 
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+vdmBrowser.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === 'dm-all') return sendAllLinks(tab);
   const url = info.menuItemId === 'dm-link' ? info.linkUrl : info.srcUrl;
   if (!url || !/^https?:/i.test(url)) return;
   const ok = await send({ url, referrer: info.pageUrl || '', cookies: await cookiesFor(url) });
-  if (!ok) chrome.downloads.download({ url });
+  if (!ok) vdmBrowser.downloads.download({ url });
 });
 
 const FILE_EXT = /\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|mpg|mpeg|ts|mp3|m4a|aac|flac|wav|ogg|opus|zip|rar|7z|tar|gz|bz2|xz|iso|exe|msi|apk|dmg|pdf|epub|srt|ass)(\?|#|$)/i;
 
 async function sendAllLinks(tab) {
   if (!tab || !tab.id) return;
-  const [res] = await chrome.scripting.executeScript({
+  const [res] = await vdmBrowser.scripting.executeScript({
     target: { tabId: tab.id },
     func: () => [...document.querySelectorAll('a[href]')].map((a) => a.href),
   });
@@ -164,13 +166,13 @@ async function sendAllLinks(tab) {
 }
 
 // popup messages
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+vdmBrowser.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg && msg.type === 'status') {
     ping(800).then(reply);
     return true;
   }
   if (msg && msg.type === 'grab') {
-    chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => sendAllLinks(tab)).then(() => reply(true));
+    vdmBrowser.tabs.query({ active: true, currentWindow: true }).then(([tab]) => sendAllLinks(tab)).then(() => reply(true));
     return true;
   }
   return false;
@@ -186,7 +188,7 @@ const header = (headers, name) => (headers || []).find((h) => h.name.toLowerCase
 const tabKey = (id) => `media:${id}`;
 
 async function getMedia(tabId) {
-  const r = await chrome.storage.session.get(tabKey(tabId));
+  const r = await vdmBrowser.storage.session.get(tabKey(tabId));
   return r[tabKey(tabId)] || [];
 }
 
@@ -199,12 +201,12 @@ function withTab(tabId, fn) {
 }
 
 async function setMedia(tabId, list) {
-  await chrome.storage.session.set({ [tabKey(tabId)]: list });
-  chrome.action.setBadgeText({ tabId, text: list.length ? String(list.length) : '' }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ tabId, color: '#7367F0' }).catch(() => {});
+  await vdmBrowser.storage.session.set({ [tabKey(tabId)]: list });
+  vdmBrowser.action.setBadgeText({ tabId, text: list.length ? String(list.length) : '' }).catch(() => {});
+  vdmBrowser.action.setBadgeBackgroundColor({ tabId, color: '#7367F0' }).catch(() => {});
 }
 
-chrome.webRequest.onHeadersReceived.addListener(
+vdmBrowser.webRequest.onHeadersReceived.addListener(
   (d) => {
     if (d.tabId < 0 || d.statusCode >= 400 || !/^https?:/i.test(d.url)) return;
     const ct = header(d.responseHeaders, 'content-type').toLowerCase();
@@ -231,10 +233,10 @@ chrome.webRequest.onHeadersReceived.addListener(
 );
 
 // New page in the tab (including YouTube-style in-page navigation): start over.
-chrome.tabs.onUpdated.addListener((tabId, info) => {
+vdmBrowser.tabs.onUpdated.addListener((tabId, info) => {
   if (info.url) withTab(tabId, () => setMedia(tabId, []));
 });
-chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(tabKey(tabId)));
+vdmBrowser.tabs.onRemoved.addListener((tabId) => vdmBrowser.storage.session.remove(tabKey(tabId)));
 
 /**
  * Streams that belong to the clicked video. A page can load several videos at once, so "everything the tab
@@ -293,7 +295,7 @@ async function grabVideo(tab, { frameUrl = '', target = null, title = '', prefer
   });
 }
 
-chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+vdmBrowser.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg) return false;
   if (msg.type === 'grabber-config') {
     Promise.all([getConfig(), ping(600)]).then(([cfg, app]) => reply({ enabled: cfg.videoButton !== false && (!app || app.videoButton !== false) }));
@@ -308,7 +310,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   if (msg.type === 'grab-tab') {
-    chrome.tabs.get(msg.tabId).then((tab) => grabVideo(tab, { preferred: msg.preferred || null })).then(reply);
+    vdmBrowser.tabs.get(msg.tabId).then((tab) => grabVideo(tab, { preferred: msg.preferred || null })).then(reply);
     return true;
   }
   return false;

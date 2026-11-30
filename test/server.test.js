@@ -7,6 +7,8 @@ const assert = require('node:assert');
 const http = require('http');
 const { startIntegrationServer, PORT, EXTENSION_IDS } = require('../src/main/integration/server');
 
+const firefoxOrigin = 'moz-extension://8f0e91e4-008a-48f2-8e7f-1083c84db3c8';
+
 const call = (method, path, headers = {}, body = '') =>
   new Promise((resolve) => {
     const req = http.request({ host: '127.0.0.1', port: PORT, method, path, headers: { 'Content-Type': 'application/json', ...headers } }, (res) => {
@@ -34,7 +36,12 @@ test('only VDM\'s extension can send downloads', async () => {
     assert.strictEqual(await call('POST', '/download', { Origin: ours, Host: 'evil.example:17842', ...token }, body), 403, 'DNS rebinding');
     assert.strictEqual(await call('GET', '/ping'), 200, 'status check from an extension');
     assert.strictEqual(await call('GET', '/ping', { Origin: 'https://evil.example' }), 403, 'status check from a web page');
-    assert.deepStrictEqual(got, ['https://example.com/a.zip']);
+    assert.strictEqual(await call('GET', '/ping', { Origin: firefoxOrigin }), 200);
+    assert.strictEqual(await call('OPTIONS', '/download', { Origin: firefoxOrigin }), 204);
+    assert.strictEqual(await call('POST', '/download', { Origin: firefoxOrigin }, body), 403);
+    assert.strictEqual(await call('POST', '/download', { Origin: firefoxOrigin, 'X-VDM-Token': 'wrong' }, body), 403);
+    assert.strictEqual(await call('POST', '/download', { Origin: firefoxOrigin, ...token }, body), 200);
+    assert.deepStrictEqual(got, ['https://example.com/a.zip', 'https://example.com/a.zip']);
   } finally {
     // Await the close: the next test binds the same fixed port, and a
     // still-closing server makes its listen fail with EADDRINUSE.
@@ -54,6 +61,7 @@ test('without a token configured the Origin check alone applies', async () => {
   try {
     assert.strictEqual(await call('POST', '/download', { Origin: ours }, body), 200, 'no token configured yet');
     assert.strictEqual(await call('POST', '/download', { Origin: 'https://evil.example' }, body), 403, 'a web page still refused');
+    assert.strictEqual(await call('POST', '/download', { Origin: firefoxOrigin }, body), 403, 'Firefox always requires pairing');
     assert.deepStrictEqual(got, ['https://example.com/a.zip']);
   } finally {
     await new Promise((r) => {

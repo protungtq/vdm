@@ -253,6 +253,30 @@ window.SettingsView = (function () {
     return el('div', { class: 'set-row' }, el('div', { class: 'set-text' }, el('div', { class: 'set-label', text: 'Video support (yt-dlp + ffmpeg)' }), line, bar), btn);
   }
 
+  function extensionStores(available) {
+    const browsers = [
+      ['microsoft-edge', 'Microsoft Edge'],
+      ['opera', 'Opera'],
+      ['firefox', 'Firefox'],
+      ['chrome', 'Google Chrome'],
+      ['brave', 'Brave'],
+    ];
+    return el('div', { class: 'extension-stores', 'aria-label': t('Browser extensions') }, ...browsers.map(([id, name]) => {
+      const image = icon(`browser-${id}`);
+      if (available.includes(id)) {
+        return el('button', {
+          class: 'btn btn-outline extension-store',
+          type: 'button',
+          title: name,
+          'aria-label': name,
+          onclick: () => api.invoke('extension:openStore', id),
+        }, image);
+      }
+      image.alt = name;
+      return el('span', { class: 'extension-store extension-store-pending', title: name }, image);
+    }));
+  }
+
   function mount(container, settings, info) {
     root = container;
     s = settings;
@@ -316,7 +340,16 @@ window.SettingsView = (function () {
       group(
         'Browser integration',
         'browser',
-        row('Catch downloads from the browser', 'Chrome / Edge / Brave downloads are sent to VDM.', toggle((x) => x.browserIntegration, (v) => save({ browserIntegration: v }))),
+        row('Catch downloads from the browser', 'Send downloads from supported browsers to VDM.', toggle((x) => x.browserIntegration, (v) => save({ browserIntegration: v }))),
+        el('button', {
+          class: 'btn btn-outline blue text-only',
+          type: 'button',
+          text: 'Choose a browser extension',
+          title: info.extensionDirectoryPublished ? null : 'The extension page is coming soon.',
+          disabled: !info.extensionDirectoryPublished,
+          onclick: () => api.invoke('extension:openStore', 'directory'),
+        }),
+        extensionStores(info.extensionStoreIds || []),
         tokenRow(),
         el(
           'ol',

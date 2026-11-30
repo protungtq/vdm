@@ -8,14 +8,15 @@ const EXTENSION_IDS = [
   'bpbnhlilbknddmdnagoneogpimlonpep', // Microsoft Edge Add-ons
   'jnbjokkpimbnnilkoaagofckhbdkgnmp', // Opera Add-ons
 ];
+const FIREFOX_ORIGIN = /^moz-extension:\/\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const ALLOWED_ORIGINS = new Set(EXTENSION_IDS.flatMap((id) => [`chrome-extension://${id}`, `extension://${id}`]));
 
 /**
  * Local bridge for the browser extension (127.0.0.1 only).
  *   GET  /ping       -> { app, version, enabled }
  *   POST /download   -> { url | urls[], filename?, referrer?, cookies?, userAgent?, size? }
- * Only requests from VDM's own browser extension are accepted (see ALLOWED_ORIGINS),
- * and POST /download also needs the pairing token the app shows in Settings
+ * Chromium extensions are checked against ALLOWED_ORIGINS. Firefox uses a per-profile
+ * origin and must supply the pairing token the app shows in Settings
  * (header X-VDM-Token). Origin alone is not authentication: any program on the
  * machine can fake it, a random token cannot be guessed.
  */
@@ -23,17 +24,19 @@ function startIntegrationServer({ version, isEnabled, onDownload, extra = () => 
   const server = http.createServer((req, res) => {
     const origin = req.headers.origin || '';
     const host = String(req.headers.host || '');
-    // Only VDM's extension may send downloads: browsers always attach the extension's Origin to a
-    // POST, and no web page or other extension can fake it. A plain GET /ping ("is VDM running?",
-    // nothing private) arrives without an Origin from extensions and is allowed; any request that
-    // does carry a foreign Origin (a web page, another extension) is refused. The Host check blocks
-    // DNS rebinding.
+    // Firefox assigns a different extension origin per profile. Require the
+    // pairing token for every Firefox download, even before setup is complete.
+    const firefox = FIREFOX_ORIGIN.test(origin);
     const pingOnly = req.method === 'GET' && req.url === '/ping' && !origin;
-    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host) || !(ALLOWED_ORIGINS.has(origin) || pingOnly)) {
+    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host) || !(ALLOWED_ORIGINS.has(origin) || firefox || pingOnly)) {
       res.writeHead(403);
       return res.end();
     }
-    const cors = origin ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type' } : {};
+    const cors = origin ? {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Headers': 'Content-Type, X-VDM-Token',
+      'Vary': 'Origin',
+    } : {};
     const json = (code, body) => {
       res.writeHead(code, { 'Content-Type': 'application/json', ...cors });
       res.end(JSON.stringify(body));
@@ -49,7 +52,7 @@ function startIntegrationServer({ version, isEnabled, onDownload, extra = () => 
       // not just any program on the machine faking the Origin header. No token
       // configured yet (very first run) falls back to the Origin check alone.
       const token = getToken();
-      if (token && req.headers['x-vdm-token'] !== token) {
+      if ((firefox && !token) || (token && req.headers['x-vdm-token'] !== token)) {
         onTokenMismatch();
         return json(403, { error: 'bad token' });
       }
