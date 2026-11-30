@@ -1,3 +1,5 @@
+const vdmBrowser = typeof browser === 'undefined' ? chrome : browser;
+
 'use strict';
 
 // Options page: the pairing code the desktop app shows in Settings → Browser integration.
@@ -12,13 +14,13 @@ const show = (text, ok) => {
   status.className = ok === true ? 'ok' : ok === false ? 'err' : '';
 };
 
-chrome.storage.local.get('bridgeToken').then(({ bridgeToken = '' }) => {
+vdmBrowser.storage.local.get('bridgeToken').then(({ bridgeToken = '' }) => {
   input.value = bridgeToken || '';
 });
 
 document.getElementById('save').addEventListener('click', async () => {
   const bridgeToken = input.value.trim();
-  await chrome.storage.local.set({ bridgeToken });
+  await vdmBrowser.storage.local.set({ bridgeToken });
   show(bridgeToken ? 'Saved. The extension will send this code with every download.' : 'Cleared. Pairing is off until you paste a code.', true);
 });
 
