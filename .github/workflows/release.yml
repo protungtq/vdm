@@ -2,6 +2,7 @@
 #  - Pushing a version tag (git tag v0.1.2 && git push origin v0.1.2) creates the release by itself,
 #    using docs/release-notes/v0.1.2.md as its text when that file exists, then builds and attaches
 #    the Windows, Mac and Linux versions.
+#  - Merging a same-repo release/vX.Y.Z branch into main builds a draft and publishes it after upload.
 #  - Publishing a release by hand on GitHub does the same builds.
 #  - "Run workflow" on the Actions tab builds the chosen branch (normally main) and attaches the files to an
 #    existing release, e.g. to add the Mac version to v0.1.0. "links" only refreshes the fixed-name copies.
@@ -14,6 +15,9 @@ on:
     tags: ['v*']
   release:
     types: [published]
+  pull_request:
+    types: [closed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
@@ -32,33 +36,57 @@ jobs:
   # Tag pushes only: create the release. If it already exists (someone published it by hand, which
   # also creates the tag), the "release" event is building it, so this run builds nothing.
   release:
-    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    if: >-
+      (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')) &&
+      (github.event_name != 'pull_request' ||
+        (github.event.pull_request.merged &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         startsWith(github.head_ref, 'release/v')))
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.create.outputs.build }}
+      tag: ${{ steps.create.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.ref }}
       - name: Create the release
         id: create
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+          RELEASE_BRANCH: ${{ github.head_ref }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
-          if [ "${{ github.event_name }}" != "push" ]; then echo "build=yes" >> "$GITHUB_OUTPUT"; exit 0; fi
+          args=(--verify-tag)
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            TAG="${RELEASE_BRANCH#release/}"
+            args=(--target "$MERGE_SHA" --draft)
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" != "push" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           version=$(node -p "require('./package.json').version")
           if [ "v$version" != "$TAG" ]; then
             echo "::error::Tag $TAG does not match the version in package.json ($version)"; exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] &&
+             [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish --jq 'if .isDraft then .targetCommitish else "" end' 2>/dev/null)" = "$MERGE_SHA" ]; then
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Release $TAG already exists; its own workflow run builds it."; echo "build=no" >> "$GITHUB_OUTPUT"; exit 0
           fi
           notes="docs/release-notes/$TAG.md"
           if [ -f "$notes" ]; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "VDM ${TAG#v}" --notes-file "$notes" --verify-tag
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "VDM ${TAG#v}" --notes-file "$notes" "${args[@]}"
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "VDM ${TAG#v}" --generate-notes --verify-tag
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "VDM ${TAG#v}" --generate-notes "${args[@]}"
           fi
           echo "build=yes" >> "$GITHUB_OUTPUT"
 
@@ -75,7 +103,7 @@ jobs:
             files: dist/*.dmg
           - os: windows-latest
             platform: windows
-            command: npx electron-builder --win nsis portable --x64 --publish never
+            command: npm run dist:win
             files: dist/*.exe
           - os: ubuntu-latest
             platform: linux
@@ -83,7 +111,7 @@ jobs:
             files: dist/*.AppImage dist/*.deb
     runs-on: ${{ matrix.os }}
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+      TAG: ${{ needs.release.outputs.tag }}
       WANT: ${{ inputs.platforms || 'all' }}
     steps:
       - name: Skip platforms that were not asked for
@@ -96,13 +124,19 @@ jobs:
         if: steps.want.outputs.run == 'yes'
         with:
           # a release builds its own tag; a tag push builds that tag; "Run workflow" builds the branch it was started from
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.event.release.tag_name || github.ref }}
 
       - uses: actions/setup-node@v4
         if: steps.want.outputs.run == 'yes'
         with:
           node-version: 22
           cache: npm
+
+      - uses: actions/setup-go@v5
+        if: steps.want.outputs.run == 'yes' && matrix.platform == 'windows'
+        with:
+          go-version: '1.24.x'
+          cache: false
 
       - name: Install
         if: steps.want.outputs.run == 'yes'
@@ -131,7 +165,7 @@ jobs:
     if: always() && needs.release.outputs.build == 'yes' && needs.build.result != 'failure'
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+      TAG: ${{ needs.release.outputs.tag }}
     steps:
       - name: Attach fixed-name copies
         shell: bash
@@ -153,3 +187,6 @@ jobs:
           done
           ls -la out
           gh release upload "$TAG" out/* --clobber --repo "$GITHUB_REPOSITORY"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            gh release edit "$TAG" --draft=false --latest --repo "$GITHUB_REPOSITORY"
+          fi

@@ -1,7 +1,7 @@
 {
   "name": "vn-download-manager",
   "productName": "VN Download Manager",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "VN Download Manager (VDM): a minimal, fast, multi-connection download manager for Windows",
   "main": "src/main/main.js",
   "author": "Mojtaba",
@@ -20,9 +20,10 @@
     "test": "node --test --test-concurrency=1 test/engine.test.js test/media.test.js test/updater.test.js test/extension.test.js test/server.test.js test/proxy.test.js test/extension-copy.test.js test/http.test.js",
     "icons": "node scripts/make-icons.js",
     "ui-check": "node scripts/ui-check.js shots light",
-    "dist:win": "electron-builder --win nsis portable --x64 --publish never",
-    "pack:win": "electron-builder --win dir --x64",
-    "dist:mac": "electron-builder --mac dmg --x64 --arm64 --publish never"
+    "dist:win": "npm run build:edge-host && electron-builder --win nsis portable --x64 --publish never",
+    "pack:win": "npm run build:edge-host && electron-builder --win dir --x64",
+    "dist:mac": "electron-builder --mac dmg --x64 --arm64 --publish never",
+    "build:edge-host": "node scripts/build-edge-host.js"
   },
   "devDependencies": {
     "@fontsource-variable/manrope": "^5.3.0",
@@ -66,7 +67,13 @@
         }
       ],
       "icon": "build/icon.ico",
-      "executableName": "VDM"
+      "executableName": "VDM",
+      "extraResources": [
+        {
+          "from": "build/edge-native",
+          "to": "edge-native"
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,

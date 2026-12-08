@@ -26,6 +26,7 @@ const {
 const { Settings } = require('./settings');
 const { Manager } = require('./engine/manager');
 const { Windows, resolveTheme, nativeThemeSource } = require('./windows');
+const { registerBrowserHosts } = require('./integration/edge-native');
 const { startIntegrationServer } = require('./integration/server');
 const { watchClipboard } = require('./integration/clipboard');
 const { PowerActions } = require('./power');
@@ -171,6 +172,11 @@ app.whenReady().then(() => {
 
   // The browser bridge needs its pairing token before it starts listening.
   settings.ensureIntegrationToken();
+  if (process.platform === 'win32' && app.isPackaged) {
+    registerBrowserHosts(userData, process.resourcesPath, process.argv.includes('--test-edge-unpacked')).catch((error) => {
+      console.error('[integration] Browser native host registration failed:', error.code || error.message);
+    });
+  }
 
   startIntegrationServer({
     version: app.getVersion(),
@@ -816,17 +822,7 @@ function contextMenuFor(win, id) {
 function registerIpc() {
   const h = (ch, fn) => ipcMain.handle(ch, (e, ...a) => fn(e, ...a));
 
-  // Switch on when this route serves the browser extension directory.
-  const extensionDirectory = { url: 'https://vdm.vuivui.org/extension', published: false };
-  const extensionStores = new Map([
-    ['microsoft-edge', 'https://microsoftedge.microsoft.com/addons/detail/bpbnhlilbknddmdnagoneogpimlonpep'],
-  ]);
-  h('extension:openStore', (_e, browser) => {
-    const url = browser === 'directory'
-      ? (extensionDirectory.published ? extensionDirectory.url : undefined)
-      : extensionStores.get(browser);
-    if (url) return shell.openExternal(url);
-  });
+  h('extension:openStore', () => shell.openExternal('https://vdm.vuivui.org/#extension'));
 
   h('app:info', () => ({
     version: app.getVersion(),
@@ -834,8 +830,6 @@ function registerIpc() {
     theme: theme(),
     downloads: app.getPath('downloads'),
     extensionDir: extensionDir(),
-    extensionStoreIds: [...extensionStores.keys()],
-    extensionDirectoryPublished: extensionDirectory.published,
   }));
   h('settings:get', () => settings.forRenderer());
   h('settings:set', (_e, patch) => {

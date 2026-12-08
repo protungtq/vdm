@@ -265,7 +265,6 @@
     "Open a small window for each download (like IDM).": "Mở một cửa sổ nhỏ cho mỗi lượt tải (như IDM).",
     "Open at login": "Mở khi đăng nhập",
     "Choose a browser extension": "Chọn tiện ích theo trình duyệt",
-    "The extension page is coming soon.": "Trang tiện ích sẽ sớm ra mắt.",
     "Browser extensions": "Tiện ích trình duyệt",
     "Send downloads from supported browsers to VDM.": "Chuyển lượt tải từ trình duyệt được hỗ trợ sang VDM.",
     "Open extension folder": "Mở thư mục tiện ích",
