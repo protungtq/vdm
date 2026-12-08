@@ -253,7 +253,7 @@ window.SettingsView = (function () {
     return el('div', { class: 'set-row' }, el('div', { class: 'set-text' }, el('div', { class: 'set-label', text: 'Video support (yt-dlp + ffmpeg)' }), line, bar), btn);
   }
 
-  function extensionStores(available) {
+  function extensionStores() {
     const browsers = [
       ['microsoft-edge', 'Microsoft Edge'],
       ['opera', 'Opera'],
@@ -261,20 +261,15 @@ window.SettingsView = (function () {
       ['chrome', 'Google Chrome'],
       ['brave', 'Brave'],
     ];
-    return el('div', { class: 'extension-stores', 'aria-label': t('Browser extensions') }, ...browsers.map(([id, name]) => {
-      const image = icon(`browser-${id}`);
-      if (available.includes(id)) {
-        return el('button', {
-          class: 'btn btn-outline extension-store',
-          type: 'button',
-          title: name,
-          'aria-label': name,
-          onclick: () => api.invoke('extension:openStore', id),
-        }, image);
-      }
-      image.alt = name;
-      return el('span', { class: 'extension-store extension-store-pending', title: name }, image);
-    }));
+    return el('div', { class: 'extension-stores', 'aria-label': t('Browser extensions') }, ...browsers.map(([id, name]) => (
+      el('button', {
+        class: 'btn btn-outline extension-store',
+        type: 'button',
+        title: name,
+        'aria-label': name,
+        onclick: () => api.invoke('extension:openStore'),
+      }, icon(`browser-${id}`))
+    )));
   }
 
   function mount(container, settings, info) {
@@ -345,11 +340,9 @@ window.SettingsView = (function () {
           class: 'btn btn-outline blue text-only',
           type: 'button',
           text: 'Choose a browser extension',
-          title: info.extensionDirectoryPublished ? null : 'The extension page is coming soon.',
-          disabled: !info.extensionDirectoryPublished,
-          onclick: () => api.invoke('extension:openStore', 'directory'),
+          onclick: () => api.invoke('extension:openStore'),
         }),
-        extensionStores(info.extensionStoreIds || []),
+        extensionStores(),
         tokenRow(),
         el(
           'ol',

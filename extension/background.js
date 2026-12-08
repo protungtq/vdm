@@ -64,16 +64,31 @@ vdmBrowser.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.bridgeToken) bridgeToken = changes.bridgeToken.newValue || '';
 });
 
+async function getNativePairingToken() {
+  if (!vdmBrowser.runtime.sendNativeMessage || !vdmBrowser.runtime.getManifest().permissions.includes('nativeMessaging')) return '';
+  try {
+    const reply = await vdmBrowser.runtime.sendNativeMessage('org.vuivui.vdm', { type: 'getPairingToken' });
+    return typeof reply?.token === 'string' && /^[a-f0-9]{64}$/.test(reply.token) ? reply.token : '';
+  } catch {
+    return '';
+  }
+}
+
 async function send(payload) {
   try {
     const headers = { 'Content-Type': 'application/json' };
-    const token = await getBridgeToken();
+    const body = JSON.stringify(vdmBrowser === chrome ? { userAgent: navigator.userAgent, ...payload } : payload);
+    const post = () => fetch(`${APP}/download`, { method: 'POST', headers, body });
+    const token = await getBridgeToken() || await getNativePairingToken();
     if (token) headers['X-VDM-Token'] = token;
-    const r = await fetch(`${APP}/download`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(vdmBrowser === chrome ? { userAgent: navigator.userAgent, ...payload } : payload),
-    });
+    let r = await post();
+    if (r.status === 403 && token) {
+      const freshToken = await getNativePairingToken();
+      if (freshToken && freshToken !== token) {
+        headers['X-VDM-Token'] = freshToken;
+        r = await post();
+      }
+    }
     if (r.status === 403 && !tokenHelpShown) {
       // The app refused us: no pairing token yet (or the wrong one). Open the
       // options page once so the user can paste the code from the app.

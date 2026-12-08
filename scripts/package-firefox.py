@@ -6,6 +6,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 root = Path(__file__).resolve().parents[1]
 source = root / "extension"
 manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
+manifest["version"] = "0.2.8"
+manifest["permissions"].append("nativeMessaging")
 manifest.pop("key", None)
 manifest.pop("update_url", None)
 manifest["background"] = {"scripts": [manifest["background"]["service_worker"]]}

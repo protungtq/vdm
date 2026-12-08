@@ -3,6 +3,8 @@ const vdmBrowser = typeof browser === 'undefined' ? chrome : browser;
 const DEFAULTS = { enabled: true, minSizeKB: 512 };
 const $ = (id) => document.getElementById(id);
 
+$('pairing').addEventListener('click', () => vdmBrowser.runtime.openOptionsPage());
+
 (async () => {
   const cfg = { ...DEFAULTS, ...(await vdmBrowser.storage.local.get(DEFAULTS)) };
   $('enabled').checked = cfg.enabled;

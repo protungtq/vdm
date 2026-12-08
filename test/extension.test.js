@@ -9,10 +9,11 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-function loadExtension() {
+function loadExtension({ nativeToken, savedToken, expectedToken } = {}) {
   const listeners = {};
   const on = (name) => ({ addListener: (fn) => (listeners[name] = fn) });
-  const store = {};
+  const store = { bridgeToken: savedToken };
+  const sentTokens = [];
   const sent = [];
   const sentBodies = [];
   let scriptResult = [];
@@ -41,8 +42,15 @@ function loadExtension() {
     webRequest: { onHeadersReceived: on('headers'), onBeforeRequest: on('before') },
     scripting: { executeScript: async () => scriptResult },
   };
+  if (nativeToken) {
+    chrome.runtime.getManifest = () => ({ permissions: ['nativeMessaging'] });
+    chrome.runtime.sendNativeMessage = async () => ({ token: nativeToken });
+  }
   const fetch = async (url, opts = {}) => {
     if (url.endsWith('/ping')) return { ok: true, json: async () => ({ app: 'download-manager', enabled: true }) };
+    const token = opts.headers['X-VDM-Token'];
+    sentTokens.push(token);
+    if (expectedToken && token !== expectedToken) return { ok: false, status: 403 };
     const body = JSON.parse(opts.body);
     sentBodies.push(body);
     sent.push(body.url);
@@ -50,7 +58,7 @@ function loadExtension() {
   };
   const ctx = { importScripts: (f) => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'extension', f), 'utf8'), ctx), chrome, fetch, navigator: { userAgent: 'test' }, console, setTimeout, clearTimeout, AbortController, URL, Date, Promise, JSON, Math, Set, Map };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'extension', 'background.js'), 'utf8'), ctx);
-  return { created: listeners.created, sent, sentBodies, menu: listeners.menu, setScriptResult: (v) => (scriptResult = v) };
+  return { created: listeners.created, sent, sentBodies, sentTokens, menu: listeners.menu, setScriptResult: (v) => (scriptResult = v) };
 }
 
 const item = (id, over = {}) => ({
@@ -95,4 +103,21 @@ test('download-all sends the first link\'s cookies only when every link shares i
   await ext.menu({ menuItemId: 'dm-all' }, tab);
   assert.strictEqual(ext.sentBodies.length, 2);
   assert.strictEqual(ext.sentBodies[1].cookies, '', 'cookies of one site must not ride along to another');
+});
+
+test('Edge gets a token from the native host without a saved pairing code', async () => {
+  const token = 'ab'.repeat(32);
+  const ext = loadExtension({ nativeToken: token, expectedToken: token });
+  await ext.created(item(1));
+  assert.deepStrictEqual(ext.sentTokens, [token]);
+  assert.strictEqual(ext.sent.length, 1);
+});
+
+test('Edge retries once with the native token when a saved code is stale', async () => {
+  const token = 'ab'.repeat(32);
+  const stale = 'cd'.repeat(32);
+  const ext = loadExtension({ nativeToken: token, savedToken: stale, expectedToken: token });
+  await ext.created(item(1));
+  assert.deepStrictEqual(ext.sentTokens, [stale, token]);
+  assert.strictEqual(ext.sent.length, 1);
 });
