@@ -187,7 +187,7 @@
     "Downloaded": "Đã tải",
     "Downloading": "Đang tải xuống",
     "Downloading VDM {v}": "Đang tải VDM {v}",
-    "Downloading version {v}…": "Đang tải phiên bản {v}��",
+    "Downloading version {v}…": "Đang tải phiên bản {v}…",
     "Downloading videos from YouTube, X and 1000+ sites needs two free helpers (yt-dlp and ffmpeg). It’s a one-time download of about {n} MB.": "Để tải video từ YouTube, X và hơn 1000 trang khác cần hai công cụ hỗ trợ miễn phí (yt-dlp và ffmpeg). Chỉ tải một lần khoảng {n} MB.",
     "Downloading… {p}%": "Đang tải xuống… {p}%",
     "Downloads": "Tải xuống",
